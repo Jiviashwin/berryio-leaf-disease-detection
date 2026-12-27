@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Sprout, Cpu, ShieldCheck, Database, Server, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
+import { Sprout, Cpu, ShieldCheck, Server, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
 import { fetchModelInfo, getEffectiveApiUrl, setCustomApiUrl, testApiConnection, autoDetectBackend, needsBackendSetup } from '../services/api';
 
 export default function AboutScreen({ onConnectionChange }) {
@@ -199,27 +199,15 @@ export default function AboutScreen({ onConnectionChange }) {
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.85rem' }}>
           <div>
-            <strong>Engine:</strong> <span className="code-badge">{modelInfo?.model_type || 'PyTorch / Intelligent Agricultural Engine'}</span>
+            <strong>Engine:</strong> <span className="code-badge">{modelInfo?.model_type || 'Unavailable'}</span>
           </div>
           <div>
             <strong>Inference Device:</strong> <span className="code-badge">{modelInfo?.device || 'CPU'}</span>
           </div>
           <div>
-            <strong>Custom Colab Model:</strong> {modelInfo?.is_custom_model_loaded ? '✅ Active' : '⚡ High-Fidelity Agricultural Engine Active'}
+            <strong>Trained Model:</strong> {modelInfo?.is_custom_model_loaded ? '✅ Loaded' : '⚠️ Not loaded'}
           </div>
         </div>
-      </div>
-
-      <div className="about-card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-          <Database size={20} color="#15653b" />
-          <h3>How to Drop in Your Google Colab Model</h3>
-        </div>
-        <ol style={{ paddingLeft: '20px', fontSize: '0.85rem', color: '#475569', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <li>Export your model from Colab as <span className="code-badge">berryio_model.pt</span> or <span className="code-badge">.onnx</span> or <span className="code-badge">.h5</span></li>
-          <li>Save the file in the <span className="code-badge">backend/models/</span> directory.</li>
-          <li>BerryIO will automatically detect and load your weights on server restart!</li>
-        </ol>
       </div>
 
       <div className="about-card">
@@ -230,8 +218,6 @@ export default function AboutScreen({ onConnectionChange }) {
         <ul style={{ paddingLeft: '20px', fontSize: '0.85rem', color: '#475569', display: 'flex', flexDirection: 'column', gap: '6px' }}>
           <li><strong>Leaf Rust:</strong> Orange-brown pustules caused by fungal spores.</li>
           <li><strong>Leaf Spot:</strong> Dark necrotic circular lesions with chlorotic halos.</li>
-          <li><strong>Powdery Mildew:</strong> White talcum-like fungal coating on upper foliage.</li>
-          <li><strong>Bacterial Blight:</strong> Water-soaked angular lesions expanding into necrosis.</li>
           <li><strong>Disease Free:</strong> Healthy, vibrant leaf foliage with optimal chlorophyll.</li>
         </ul>
       </div>

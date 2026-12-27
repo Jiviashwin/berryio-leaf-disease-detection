@@ -59,8 +59,7 @@ export default function App() {
     setScreen('analyzing');
 
     try {
-      const username = currentUser?.username || null;
-      const response = await predictLeafImage(selectedImageFile, force, username);
+      const response = await predictLeafImage(selectedImageFile, force);
 
       setTimeout(() => {
         if (response.status === 'invalid_image') {
@@ -77,9 +76,8 @@ export default function App() {
       }, 2300);
     } catch (err) {
       console.error('Analysis error:', err);
-      setTimeout(() => {
-        setScreen('quality_poor');
-      }, 1500);
+      alert(`Analysis failed: ${err.message}`);
+      setScreen('preview');
     }
   };
 
@@ -119,8 +117,7 @@ export default function App() {
         is_healthy: historyItem.class_name.toLowerCase().includes('healthy') || historyItem.class_name.toLowerCase().includes('free')
       },
       class_probabilities: [
-        { class_name: historyItem.class_name, probability: historyItem.confidence, is_primary: true },
-        { class_name: 'Leaf spot', probability: Math.max(0, 100 - historyItem.confidence), is_primary: false }
+        { class_name: historyItem.class_name, probability: historyItem.confidence, is_primary: true }
       ],
       severity: {
         level: historyItem.severity_level,
@@ -128,9 +125,7 @@ export default function App() {
         description: historyItem.recommendation_summary
       },
       visualizations: {
-        original: historyItem.thumbnail,
-        gradcam: historyItem.thumbnail,
-        lesion_mask: historyItem.thumbnail
+        original: historyItem.thumbnail
       },
       recommendations: [
         historyItem.recommendation_summary || "Maintain periodic leaf inspection and optimal nutrient balance."

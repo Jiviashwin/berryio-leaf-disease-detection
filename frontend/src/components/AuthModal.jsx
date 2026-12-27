@@ -137,21 +137,6 @@ export default function AuthModal({ isOpen, onLoginSuccess, canSkip = false, onS
                   <span style={{ fontSize: '0.62rem', color: '#64748b' }}>{user.role}</span>
                 </button>
               ))}
-              {demoUsers.length === 0 && (
-                <>
-                  {[
-                    { username: 'john', name: 'Farmer John', role: 'Farmer', avatar: '👨‍🌾', token: 'john:demo' },
-                    { username: 'sarah', name: 'Farmer Sarah', role: 'Farmer', avatar: '👩‍🌾', token: 'sarah:demo' }
-                  ].map(user => (
-                    <button key={user.username} onClick={() => handleDemoLogin(user)}
-                      style={{ flex: 1, padding: '10px 8px', borderRadius: '12px', border: '1.5px solid #e2e8f0', background: '#f8fafc', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                      <span style={{ fontSize: '1.4rem' }}>{user.avatar}</span>
-                      <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1e293b' }}>{user.name}</span>
-                      <span style={{ fontSize: '0.62rem', color: '#64748b' }}>{user.role}</span>
-                    </button>
-                  ))}
-                </>
-              )}
             </div>
           </div>
 

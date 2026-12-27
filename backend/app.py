@@ -4,15 +4,17 @@ import json
 import uuid
 import datetime
 import hashlib
-from typing import Optional, List
-from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Header, Query
+import hmac
+import secrets
+from typing import Optional
+from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from PIL import Image
+from PIL import Image, ImageOps
 
 from quality_checker import evaluate_image_quality, validate_is_leaf_image
-from model_runner import BerryIoModelRunner
+from model_runner import BerryIoModelRunner, ModelNotLoadedError
 from lan_ip import get_local_ip, list_lan_ips
 
 app = FastAPI(
@@ -25,7 +27,6 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -36,30 +37,55 @@ runner = BerryIoModelRunner()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HISTORY_FILE = os.path.join(BASE_DIR, "scan_history.json")
 USERS_FILE = os.path.join(BASE_DIR, "users.json")
-PASSWORD_SALT = "berryio_salt_2026"
-TOKEN_SECRET = "berryio_secret_key_2026"
+SECRET_FILE = os.path.join(BASE_DIR, ".token_secret")
+GUEST = "farmer_default"
+DEMO_USERNAMES = ("john", "sarah")
 
 # ----------------- Helper Functions & Auth -----------------
 
+def load_secret() -> bytes:
+    """Uses BERRYIO_SECRET if set, else a random key kept in a private file."""
+    if os.environ.get("BERRYIO_SECRET"):
+        return os.environ["BERRYIO_SECRET"].encode("utf-8")
+    try:
+        fd = os.open(SECRET_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_hex(32))
+    except FileExistsError:
+        pass
+    with open(SECRET_FILE, "rb") as f:
+        secret = f.read().strip()
+    if not secret:
+        raise RuntimeError(f"{SECRET_FILE} is empty. Delete it and restart.")
+    return secret
+
+TOKEN_SECRET = load_secret()
+
+def _scrypt(password: str, salt: str) -> str:
+    return hashlib.scrypt(password.encode("utf-8"), salt=salt.encode("utf-8"), n=2**14, r=8, p=1).hex()
+
 def hash_password(password: str) -> str:
-    return hashlib.sha256((password + PASSWORD_SALT).encode("utf-8")).hexdigest()
+    salt = secrets.token_hex(16)
+    return f"{salt}${_scrypt(password, salt)}"
+
+def check_password(password: str, stored: str) -> bool:
+    if "$" in stored:
+        salt, digest = stored.split("$", 1)
+        return hmac.compare_digest(_scrypt(password, salt), digest)
+    # Accounts made before scrypt; login_user() upgrades them
+    legacy = hashlib.sha256((password + "berryio_salt_2026").encode("utf-8")).hexdigest()
+    return hmac.compare_digest(legacy, stored)
 
 def make_token(username: str) -> str:
-    sig = hashlib.sha256((username + TOKEN_SECRET).encode("utf-8")).hexdigest()[:16]
+    # shortcut: tokens never expire, add an expiry before hosting this publicly
+    sig = hmac.new(TOKEN_SECRET, username.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{username}:{sig}"
 
 def verify_token(token: str) -> Optional[str]:
-    if not token or ":" not in token:
-        return None
-    try:
-        username, sig = token.split(":", 1)
-        expected_sig = hashlib.sha256((username + TOKEN_SECRET).encode("utf-8")).hexdigest()[:16]
-        if sig == expected_sig:
-            return username
-    except Exception:
-        return None
+    username, sep, _ = token.rpartition(":")
+    if sep and hmac.compare_digest(make_token(username).encode("utf-8"), token.encode("utf-8")):
+        return username
     return None
-
 
 def load_users() -> list:
     if os.path.exists(USERS_FILE):
@@ -119,19 +145,15 @@ def save_history(history: list):
     except Exception as e:
         print(f"[BerryIO] Failed to save history: {e}")
 
-def resolve_username(
-    authorization: Optional[str] = None,
-    username: Optional[str] = None
-) -> str:
-    """Resolves active user from Bearer Token or query/form field."""
-    if authorization:
-        token = authorization.replace("Bearer ", "").strip()
-        parsed_user = verify_token(token)
-        if parsed_user:
-            return parsed_user
-    if username and username.strip():
-        return username.strip().lower()
-    return "john"
+def resolve_username(authorization: Optional[str]) -> str:
+    """Resolves the active user from the Bearer token. Without an account, scans are shared under GUEST."""
+    token = (authorization or "").removeprefix("Bearer ").strip()
+    if token in ("", "default:token"):
+        return GUEST
+    username = verify_token(token)
+    if not username:
+        raise HTTPException(status_code=401, detail="Your session is no longer valid. Please sign in again.")
+    return username
 
 # ----------------- Request Models -----------------
 
@@ -206,7 +228,7 @@ def get_demo_users():
             "avatar": u.get("avatar", "🌿"),
             "token": make_token(u["username"])
         }
-        for u in users
+        for u in users if u["username"] in DEMO_USERNAMES
     ]
     return {
         "status": "success",
@@ -216,6 +238,8 @@ def get_demo_users():
 @app.post("/api/auth/register")
 def register_user(req: RegisterRequest):
     username = req.username.strip().lower()
+    if username == GUEST:
+        raise HTTPException(status_code=400, detail="Username already exists. Please pick another.")
     if not username or len(username) < 3:
         raise HTTPException(status_code=400, detail="Username must be at least 3 characters.")
     if not req.password or len(req.password) < 4:
@@ -260,8 +284,11 @@ def login_user(req: LoginRequest):
             matched = u
             break
 
-    if not matched or matched["password_hash"] != hash_password(req.password):
+    if not matched or not check_password(req.password, matched["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid username or password.")
+    if "$" not in matched["password_hash"]:
+        matched["password_hash"] = hash_password(req.password)
+        save_users(users)
 
     token = make_token(username)
     return {
@@ -278,10 +305,9 @@ def login_user(req: LoginRequest):
 
 @app.get("/api/auth/me")
 def get_current_user_profile(
-    authorization: Optional[str] = Header(None),
-    username: Optional[str] = Query(None)
+    authorization: Optional[str] = Header(None)
 ):
-    active_user = resolve_username(authorization, username)
+    active_user = resolve_username(authorization)
     users = load_users()
     for u in users:
         if u["username"].lower() == active_user.lower():
@@ -313,19 +339,10 @@ def get_model_info():
     info["app_name"] = "BerryIO AI"
     return info
 
-@app.post("/api/model/reload")
-def reload_model(custom_path: Optional[str] = Form(None)):
-    status = runner.reload_model(custom_path)
-    return {
-        "status": "success",
-        "model_status": status
-    }
-
 @app.post("/api/predict")
 async def predict_leaf(
     file: UploadFile = File(...),
     force: Optional[str] = Form("false"),
-    username: Optional[str] = Form(None),
     authorization: Optional[str] = Header(None)
 ):
     """
@@ -336,31 +353,22 @@ async def predict_leaf(
     4. Records scan history tagged with the active user.
     """
     try:
-        active_user = resolve_username(authorization, username)
+        active_user = resolve_username(authorization)
         contents = await file.read()
         if not contents:
             raise HTTPException(status_code=400, detail="Uploaded file is empty.")
             
         try:
-            image_pil = Image.open(io.BytesIO(contents)).convert("RGB")
+            image_pil = ImageOps.exif_transpose(Image.open(io.BytesIO(contents))).convert("RGB")
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid image file format.")
 
-        # 0. Validate that image is a leaf (not a human or unrelated object)
-        leaf_validation = validate_is_leaf_image(image_pil)
-        if not leaf_validation["is_valid"]:
-            return JSONResponse(
-                status_code=200,
-                content={
-                    "status": "invalid_image",
-                    "reason": leaf_validation["reason"],
-                    "message": leaf_validation["message"],
-                    "alert": leaf_validation["message"]
-                }
-            )
+        # Blur and texture thresholds only hold at a fixed size; large photos fail them when sharp
+        check_img = image_pil.copy()
+        check_img.thumbnail((512, 512))
 
         # 1. Check Image Quality
-        quality_result = evaluate_image_quality(image_pil)
+        quality_result = evaluate_image_quality(check_img)
         is_force_override = force.lower() in ["true", "1", "yes"]
         
         if quality_result["is_poor_quality"] and not is_force_override:
@@ -379,10 +387,23 @@ async def predict_leaf(
                 }
             )
 
-        # 2. Run Full AI Diagnosis Pipeline
+        # 2. Validate that image is a leaf (not a human or unrelated object)
+        leaf_validation = validate_is_leaf_image(check_img)
+        if not leaf_validation["is_valid"]:
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "status": "invalid_image",
+                    "reason": leaf_validation["reason"],
+                    "message": leaf_validation["message"],
+                    "alert": leaf_validation["message"]
+                }
+            )
+
+        # 3. Run Full AI Diagnosis Pipeline
         prediction_result = runner.predict(contents)
         
-        # 3. Create Scan History Entry tagged with username
+        # 4. Create Scan History Entry tagged with username
         now = datetime.datetime.now()
         scan_id = str(uuid.uuid4())
         sev_level = prediction_result["severity"]["level"].lower()
@@ -416,6 +437,8 @@ async def predict_leaf(
 
     except HTTPException:
         raise
+    except ModelNotLoadedError as e:
+        raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -425,11 +448,10 @@ async def predict_leaf(
 
 @app.get("/api/history")
 def get_scan_history(
-    username: Optional[str] = Query(None),
     authorization: Optional[str] = Header(None)
 ):
     """Returns scan history exclusively for the requested user."""
-    active_user = resolve_username(authorization, username)
+    active_user = resolve_username(authorization)
     all_history = load_history()
     
     # Filter scans matching this username
@@ -444,11 +466,10 @@ def get_scan_history(
 
 @app.delete("/api/history")
 def clear_scan_history(
-    username: Optional[str] = Query(None),
     authorization: Optional[str] = Header(None)
 ):
     """Clears scan history ONLY for the active user."""
-    active_user = resolve_username(authorization, username)
+    active_user = resolve_username(authorization)
     all_history = load_history()
     
     # Retain scans of all OTHER users

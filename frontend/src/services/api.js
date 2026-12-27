@@ -260,17 +260,11 @@ export function getCurrentUser() {
 export async function fetchDemoUsers() {
   try {
     const res = await fetch(`${API_BASE_URL}/api/auth/demo-users`);
-    if (res.ok) {
-      const data = await res.json();
-      return data.users || [];
-    }
+    if (res.ok) return (await res.json()).users || [];
   } catch (e) {
-    // Default demo users as fallback
-    return [
-      { username: 'john', name: 'Farmer John', role: 'Orchard Grower', avatar: '👨‍🌾', token: 'john:demo' },
-      { username: 'sarah', name: 'Dr. Sarah Agri', role: 'Plant Pathologist', avatar: '👩‍🔬', token: 'sarah:demo' }
-    ];
+    console.warn('[BerryIO] Could not load demo users.');
   }
+  return [];
 }
 
 export function quickLoginAs(demoUser) {
@@ -285,98 +279,49 @@ export function quickLoginAs(demoUser) {
   return userObj;
 }
 
+async function authFetch(path, options = {}) {
+  const token = localStorage.getItem('berryio_token');
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  });
+  if (res.status === 401) {
+    apiLogout();
+    alert('Your session has ended. Please sign in again.');
+    window.location.reload();
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `Server returned ${res.status}`);
+  }
+  return res.json();
+}
+
 // ---- Prediction API ----
 
-export async function predictLeafImage(imageBlobOrFile, force = false, username = null) {
+export async function predictLeafImage(imageBlobOrFile, force = false) {
   const formData = new FormData();
   formData.append('file', imageBlobOrFile, 'leaf_scan.jpg');
   formData.append('force', force ? 'true' : 'false');
-
-  if (username) formData.append('username', username);
-
-  const token = localStorage.getItem('berryio_token');
-  const headers = {};
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-
-  try {
-    const response = await fetch(`${API_BASE_URL}/api/predict`, {
-      method: 'POST',
-      headers,
-      body: formData,
-    });
-
-    if (!response.ok) {
-      throw new Error(`Server returned ${response.status}: ${response.statusText}`);
-    }
-
-    const json = await response.json();
-    return json;
-  } catch (error) {
-    console.error('[BerryIO Client] Direct API call failed:', error);
-    throw error;
-  }
+  return authFetch('/api/predict', { method: 'POST', body: formData });
 }
 
 // ---- User-Isolated History API ----
 
-export async function fetchScanHistory(username = null) {
-  const token = localStorage.getItem('berryio_token');
-  const activeUser = username || getCurrentUser()?.username;
-
-  const url = activeUser
-    ? `${API_BASE_URL}/api/history?username=${encodeURIComponent(activeUser)}`
-    : `${API_BASE_URL}/api/history`;
-
-  const headers = {};
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-
-  try {
-    const res = await fetch(url, { headers });
-    if (res.ok) {
-      const data = await res.json();
-      return data.history || [];
-    }
-  } catch (e) {
-    console.warn('[BerryIO] Could not fetch server history, reading local storage.');
-  }
-
-  // Fallback to localStorage
-  const local = localStorage.getItem('berryio_history');
-  const all = local ? JSON.parse(local) : [];
-  return activeUser ? all.filter(item => item.username === activeUser) : all;
+export async function fetchScanHistory() {
+  return (await authFetch('/api/history')).history || [];
 }
 
-export async function deleteScanHistory(username = null) {
-  const token = localStorage.getItem('berryio_token');
-  const activeUser = username || getCurrentUser()?.username;
-
-  const url = activeUser
-    ? `${API_BASE_URL}/api/history?username=${encodeURIComponent(activeUser)}`
-    : `${API_BASE_URL}/api/history`;
-
-  const headers = {};
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-
-  try {
-    await fetch(url, { method: 'DELETE', headers });
-  } catch (e) {
-    console.warn('[BerryIO] Server delete failed, clearing local storage.');
-  }
-  localStorage.removeItem('berryio_history');
+export async function deleteScanHistory() {
+  await authFetch('/api/history', { method: 'DELETE' });
 }
 
 export async function fetchModelInfo() {
   try {
     const res = await fetch(`${API_BASE_URL}/api/model-info`);
-    if (res.ok) {
-      return await res.json();
-    }
+    if (res.ok) return await res.json();
   } catch (e) {
-    return {
-      app_name: "BerryIO AI",
-      model_type: "Colab PyTorch / Intelligent Agricultural Engine",
-      device: "cpu",
-      classes: ["Leaf Rust", "Disease Free leaves", "Leaf spot", "Powdery Mildew", "Bacterial Blight"]
-    };
+    console.warn('[BerryIO] Could not load model info.');
   }
+  return null;
 }

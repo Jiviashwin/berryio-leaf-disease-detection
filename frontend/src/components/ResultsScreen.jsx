@@ -5,19 +5,11 @@ import confetti from 'canvas-confetti';
 export default function ResultsScreen({ resultData, uploadedPreviewUrl, onScanAnother }) {
   const [activeTab, setActiveTab] = useState('original'); // 'original' | 'gradcam' | 'lesion_mask'
 
-  const prediction = resultData?.prediction || { class_name: 'Leaf Rust', confidence: 94.32, is_healthy: false };
-  const probabilities = resultData?.class_probabilities || [
-    { class_name: 'Disease Free leaves', probability: 2.13, is_primary: false },
-    { class_name: 'Leaf Rust', probability: 94.32, is_primary: true },
-    { class_name: 'Leaf spot', probability: 3.55, is_primary: false }
-  ];
-  const severity = resultData?.severity || { level: 'Moderate', affected_area_percent: 17.4, description: '' };
-  const visualizations = resultData?.visualizations || {};
-  const recommendations = resultData?.recommendations || [];
+  const { prediction, class_probabilities: probabilities, severity, visualizations, recommendations = [] } = resultData;
 
   const originalImg = visualizations.original || uploadedPreviewUrl;
-  const gradcamImg = visualizations.gradcam || originalImg;
-  const lesionMaskImg = visualizations.lesion_mask || originalImg;
+  const gradcamImg = visualizations.gradcam;
+  const lesionMaskImg = visualizations.lesion_mask;
 
   useEffect(() => {
     if (prediction.is_healthy) {
@@ -86,7 +78,7 @@ export default function ResultsScreen({ resultData, uploadedPreviewUrl, onScanAn
 
       {/* 3. Visual Analysis Tabs (Original, Grad-CAM, Lesion Mask) */}
       <div className="visuals-card">
-        <div className="visual-tabs">
+        {gradcamImg && <div className="visual-tabs">
           <button
             className={`visual-tab-btn ${activeTab === 'original' ? 'active' : ''}`}
             onClick={() => setActiveTab('original')}
@@ -105,10 +97,10 @@ export default function ResultsScreen({ resultData, uploadedPreviewUrl, onScanAn
           >
             Lesion Mask
           </button>
-        </div>
+        </div>}
 
         {/* 3 Thumbnails Side-by-Side */}
-        <div className="visual-grid">
+        {gradcamImg && <div className="visual-grid">
           <div
             className={`visual-preview-item ${activeTab === 'original' ? 'selected' : ''}`}
             onClick={() => setActiveTab('original')}
@@ -138,7 +130,7 @@ export default function ResultsScreen({ resultData, uploadedPreviewUrl, onScanAn
             </div>
             <span className="visual-label">Lesion Mask</span>
           </div>
-        </div>
+        </div>}
 
         {/* Enlarged view of the currently selected tab */}
         <div className="active-visual-full">

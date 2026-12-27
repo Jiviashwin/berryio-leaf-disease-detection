@@ -61,3 +61,4 @@ yarn-error.log*
 # Runtime data (recreated by the backend)
 backend/scan_history.json
 backend/users.json
+backend/.token_secret

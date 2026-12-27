@@ -98,7 +98,7 @@ export default function UploadScreen({ onImageSelected, onOpenLiveCamera }) {
         <div className="sample-bar">
           <div className="sample-bar-title" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
             <Sparkles size={14} color="#f59e0b" />
-            <span>Try Pre-Generated Sample Leaves:</span>
+            <span>Try a drawn sample (not a real photo, so results may be wrong):</span>
           </div>
           <div className="sample-chips">
             <button className="sample-chip" onClick={() => handleSampleClick('rust')}>

@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { ChevronRight, Trash2, Leaf, User, Calendar } from 'lucide-react';
-import { fetchScanHistory, deleteScanHistory, getCurrentUser } from '../services/api';
+import { fetchScanHistory, deleteScanHistory } from '../services/api';
 
 export default function HistoryScreen({ onSelectHistoryItem, currentUser }) {
   const [historyItems, setHistoryItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     loadHistory();
@@ -12,17 +13,25 @@ export default function HistoryScreen({ onSelectHistoryItem, currentUser }) {
 
   const loadHistory = async () => {
     setLoading(true);
-    const username = currentUser?.username || null;
-    const items = await fetchScanHistory(username);
-    setHistoryItems(items);
+    setError('');
+    try {
+      setHistoryItems(await fetchScanHistory());
+    } catch (err) {
+      setHistoryItems([]);
+      setError(err.message);
+    }
     setLoading(false);
   };
 
   const handleClear = async () => {
     const userName = currentUser?.name || currentUser?.username || 'your account';
     if (window.confirm(`Clear all scan history for ${userName}?`)) {
-      await deleteScanHistory(currentUser?.username);
-      setHistoryItems([]);
+      try {
+        await deleteScanHistory();
+        setHistoryItems([]);
+      } catch (err) {
+        alert(`Could not clear history: ${err.message}`);
+      }
     }
   };
 
@@ -63,6 +72,10 @@ export default function HistoryScreen({ onSelectHistoryItem, currentUser }) {
         <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
           <div style={{ fontSize: '2rem', marginBottom: '8px', animation: 'pulse 1s infinite' }}>🌿</div>
           Loading your scans...
+        </div>
+      ) : error ? (
+        <div role="alert" style={{ textAlign: 'center', padding: '40px', color: '#dc2626' }}>
+          Could not load your scans: {error}
         </div>
       ) : historyItems.length === 0 ? (
         <div style={{

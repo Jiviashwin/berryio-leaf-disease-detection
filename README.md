@@ -6,20 +6,41 @@ A web and Android app prototype that screens mulberry leaf photos for disease, e
 
 - Upload a photo, use the camera, or try a built-in sample leaf
 - Checks image quality and rejects photos that don't look like a leaf
-- Reports the likely condition: healthy, leaf rust, leaf spot, powdery mildew or bacterial blight
+- Reports the likely condition: healthy, leaf rust or leaf spot
+- Shows a Grad-CAM heatmap of what the model looked at
 - Estimates the affected leaf area and severity using OpenCV colour segmentation
 - Keeps a separate scan history for each user
 
-## Current status
+## Model and results
 
-**This repo does not include trained model weights.** Without them, the app runs in demo mode:
+The app ships with a trained EfficientNet-B0 (`backend/models/berryio_efficientnet_b0.pth`), fine-tuned on a public mulberry leaf dataset of 1,091 photos (Nahiduzzaman et al., 2023).
 
-- Diagnoses come from colour rules, and the confidence score is partly random.
-- The "Grad-CAM" view is a heatmap built from the detected spots, not from a neural network. This is also the case with a trained model loaded.
+On 160 test photos kept out of training, it got **155 right (96.9% accuracy, 0.962 macro-F1)**:
 
-Don't use the results to make real crop decisions.
+| Class | Precision | Recall | Photos |
+|---|---|---|---|
+| Disease free | 100% | 100% | 60 |
+| Leaf rust | 100% | 92.9% | 70 |
+| Leaf spot | 85.7% | 100% | 30 |
 
-To use a trained PyTorch model, put its `.pt` or `.pth` file in `backend/models/` and restart. See the [model integration guide](backend/README_MODEL_INTEGRATION.md). The training notebook is in the same folder.
+Duplicate photos were removed, and runs of consecutive photos were kept in the same split so near-copies don't inflate the score. Full details are in [metrics.json](backend/models/metrics.json).
+
+Known limits:
+
+- All five test mistakes were leaf rust called leaf spot, and the model was over 97% confident each time.
+- The test photos come from the same dataset as the training photos. Accuracy on other farms, cameras or leaf types is unknown.
+- It only knows these three classes, so it will force any other disease into one of them.
+- Affected area and severity are colour-based estimates that haven't been checked against expert measurements.
+
+Treat results as a first check, not a replacement for expert advice.
+
+To retrain, download the dataset and run this from `backend/`:
+
+```bash
+../.venv/bin/python train.py "/path/to/Mulberry Data"
+```
+
+See the [model guide](backend/README_MODEL_INTEGRATION.md) to use your own weights.
 
 ## Tech stack
 
@@ -47,9 +68,18 @@ On Windows, use `.venv\Scripts\python` and `.venv\Scripts\pip` instead.
 - Web app: http://localhost:5173
 - API docs: http://localhost:8000/docs
 
+## Tests
+
+```bash
+cd backend
+../.venv/bin/python -m unittest
+```
+
 ## Security
 
-This is a local demo. The login token secret is in the source code, the demo accounts are open to anyone, and both servers are reachable from your local network. Don't deploy it publicly without fixing these.
+Passwords are hashed with scrypt, and login tokens are signed with a random key created on first run (or set `BERRYIO_SECRET`). Scans made without signing in are shared by everyone using that server.
+
+Before hosting it publicly, add HTTPS, login rate limits, token expiry and an upload size limit, and remove the open demo accounts (`john` and `sarah`).
 
 ## Project structure
 
